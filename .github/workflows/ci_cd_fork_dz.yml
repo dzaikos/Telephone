@@ -23,12 +23,14 @@ jobs:
     runs-on: xcode-27
     needs: sync
     steps:
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+      - name: Create Build Directory
+        run: mkdir "${{ runner.temp }}/src"
       - name: Build Opus
         working-directory: ${{ runner.temp }}/src
         run: |
