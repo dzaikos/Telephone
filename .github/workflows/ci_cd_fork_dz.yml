@@ -29,7 +29,12 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Create Build Directory
+      - name: Checkout latest tag
+        run: |
+          APP_VERSION=$(git describe --tags --abbrev=0)
+          echo "APP_VERSION=$APP_VERSION" >>$GITHUB_ENV
+          git checkout "$APP_VERSION"
+      - name: Create build directory
         run: mkdir "${{ runner.temp }}/src"
       - name: Build Opus
         working-directory: ${{ runner.temp }}/src
@@ -77,10 +82,9 @@ jobs:
         run: xcodebuild -project Telephone.xcodeproj -scheme Telephone -configuration Release -derivedDataPath DerivedData -destination "platform=macOS,arch=arm64" ARCHS="arm64" ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM=""
       - name: Package Telephone.app
         run: |
-          APP_VERSION=$(git describe --tags --abbrev=0)
-          echo "APP_VERSION=$APP_VERSION" >>$GITHUB_ENV
+          codesign --force --deep --sign - "DerivedData/Build/Products/Release/Telephone.app"
           ditto -c -k --sequesterRsrc --keepParent "DerivedData/Build/Products/Release/Telephone.app" "Telephone-$APP_VERSION.zip"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${{ env.APP_VERSION }}" "Telephone-${{ env.APP_VERSION }}.zip" --title "v${{ env.APP_VERSION }}" --notes "Telephone for Apple Silicon (ARM) architecture. This application is not notarized, in Terminal run \`xattr -cr /Applications/Telephone.app\` to bypass Gatekeeper. If you like this software, support the [upstream developer](https://github.com/64characters/Telephone)." --target master
+        run: gh release create "${{ env.APP_VERSION }}" "Telephone-${{ env.APP_VERSION }}.zip" --title "${{ env.APP_VERSION }}" --notes "Telephone for Apple Silicon (ARM) architecture. This application is not notarized, in Terminal run \`xattr -cr /Applications/Telephone.app\` to bypass Gatekeeper. If you like this software, support the [upstream developer](https://github.com/64characters/Telephone)." --target "${{ env.APP_VERSION }}"
