@@ -1,0 +1,92 @@
+name: Build Telephone
+on:
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync upstream
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC }}
+      - run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git remote add upstream https://github.com/64characters/Telephone.git
+          git fetch upstream master --tags --force
+          git reset --hard upstream/master
+          git checkout origin/fork_dz_workflows -- .github/workflows
+          git commit -m "chore: Add fork workflows [skip ci]"
+          git push origin master "+refs/tags/*:refs/tags/*" --atomic --force
+  build:
+    runs-on: xcode-27
+    needs: sync
+    steps:
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Checkout latest tag
+        run: |
+          APP_VERSION=$(git describe --tags --abbrev=0)
+          echo "APP_VERSION=$APP_VERSION" >>$GITHUB_ENV
+          git checkout "$APP_VERSION"
+      - name: Create build directory
+        run: mkdir "${{ runner.temp }}/src"
+      - name: Build Opus
+        working-directory: ${{ runner.temp }}/src
+        run: |
+          mkdir -p "${{ github.workspace }}/ThirdParty/Opus"
+          curl -fsSL -O https://archive.mozilla.org/pub/opus/opus-1.3.1.tar.gz
+          tar xzvf opus-1.3.1.tar.gz
+          cd opus-1.3.1
+          ./configure --prefix="${{ github.workspace }}/ThirdParty/Opus" --disable-shared CFLAGS='-arch arm64 -Os -mmacosx-version-min=15.6'
+          make -j"$(sysctl -n hw.ncpu)"
+          make install
+      - name: Build LibreSSL
+        working-directory: ${{ runner.temp }}/src
+        run: |
+          mkdir -p "${{ github.workspace }}/ThirdParty/LibreSSL"
+          curl -fsSL -O https://ftp.openbsd.org/pub/OpenBSD/LibreSSL/libressl-3.1.5.tar.gz
+          tar xzvf libressl-3.1.5.tar.gz
+          cd libressl-3.1.5
+          ./configure --prefix="${{ github.workspace }}/ThirdParty/LibreSSL" --disable-shared CFLAGS='-arch arm64 -Os -mmacosx-version-min=15.6'
+          make -j"$(sysctl -n hw.ncpu)"
+          make install
+      - name: Build PJSIP
+        working-directory: ${{ runner.temp }}/src
+        run: |
+          mkdir -p "${{ github.workspace }}/ThirdParty/PJSIP"
+          curl -fsSL -o pjproject-2.10.tar.gz https://codeload.github.com/pjsip/pjproject/tar.gz/2.10
+          tar xzvf pjproject-2.10.tar.gz
+          cd pjproject-2.10
+          cat << 'EOF' > pjlib/include/pj/config_site.h
+          #define PJSIP_DONT_SWITCH_TO_TCP 1
+          #define PJSUA_MAX_ACC 32
+          #define PJMEDIA_RTP_PT_TELEPHONE_EVENTS 101
+          #define PJ_DNS_MAX_IP_IN_A_REC 32
+          #define PJ_DNS_SRV_MAX_ADDR 32
+          #define PJSIP_MAX_RESOLVED_ADDRESSES 32
+          #define PJ_HAS_IPV6 1
+          EOF
+          patch -p0 -i "${{ github.workspace }}/ThirdParty/PJSIP/patches/sock_qos_darwin.patch"
+          patch -p0 -i "${{ github.workspace }}/ThirdParty/PJSIP/patches/os_core_unix.patch"
+          patch -p0 -i "${{ github.workspace }}/ThirdParty/PJSIP/patches/coreaudio_dev.patch"
+          ./configure --prefix="${{ github.workspace }}/ThirdParty/PJSIP" --with-opus="${{ github.workspace }}/ThirdParty/Opus" --with-ssl="${{ github.workspace }}/ThirdParty/LibreSSL" --disable-video --disable-libyuv --disable-libwebrtc --host=arm-apple-darwin CFLAGS='-arch arm64 -Os -DNDEBUG -mmacosx-version-min=15.6' CXXFLAGS='-arch arm64 -Os -DNDEBUG -mmacosx-version-min=15.6'
+          make -j"$(sysctl -n hw.ncpu)" lib
+          make install
+      - name: Build Telephone
+        run: xcodebuild -project Telephone.xcodeproj -scheme Telephone -configuration Release -derivedDataPath DerivedData -destination "platform=macOS,arch=arm64" ARCHS="arm64" ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=15.6 CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM=""
+      - name: Package Telephone.app
+        run: |
+          codesign --force --deep --sign - "DerivedData/Build/Products/Release/Telephone.app"
+          ditto -c -k --sequesterRsrc --keepParent "DerivedData/Build/Products/Release/Telephone.app" "Telephone-$APP_VERSION.zip"
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TARGET_COMMIT=$(git rev-list -n 1 "refs/tags/${{ env.APP_VERSION }}")
+          gh release create "${{ env.APP_VERSION }}" "Telephone-${{ env.APP_VERSION }}.zip" --title "${{ env.APP_VERSION }}" --notes "Telephone for Apple Silicon (ARM) architecture. This application is not notarized, in Terminal run \`xattr -cr /Applications/Telephone.app\` to bypass Gatekeeper. If you like this software, support the [upstream developer](https://github.com/64characters/Telephone)." --target "$TARGET_COMMIT"
