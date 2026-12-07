@@ -79,7 +79,7 @@ jobs:
           make -j"$(sysctl -n hw.ncpu)" lib
           make install
       - name: Build Telephone
-        run: xcodebuild -project Telephone.xcodeproj -scheme Telephone -configuration Release -derivedDataPath DerivedData -destination "platform=macOS,arch=arm64" ARCHS="arm64" ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM=""
+        run: xcodebuild -project Telephone.xcodeproj -scheme Telephone -configuration Release -derivedDataPath DerivedData -destination "platform=macOS,arch=arm64" ARCHS="arm64" ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=15.6 CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM=""
       - name: Package Telephone.app
         run: |
           codesign --force --deep --sign - "DerivedData/Build/Products/Release/Telephone.app"
